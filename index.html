@@ -1,1 +1,162 @@
 
+<!DOCTYPE html>
+<html lang="no">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fiskarlivet 3D</title>
+<style>
+body{margin:0;background:#163746;color:white;font-family:Arial;overflow:hidden}
+canvas{display:block;touch-action:none}
+#info{position:absolute;top:15px;left:15px;background:#102735dd;padding:15px;border-radius:12px}
+#controls{position:absolute;bottom:25px;left:0;width:100%;text-align:center}
+button{background:#173b50;color:white;border:1px solid #8da5af;border-radius:10px;padding:15px;margin:3px;touch-action:none}
+input{width:70%}
+</style>
+</head>
+<body>
+<div id="info">
+<b>Fiskarlivet – Bømlo</b>
+<p>MS Havglimt</p>
+<div id="speed">0 knop</div>
+<div id="money">30 000 kr</div>
+<div id="status">Lastar 3D-motor...</div>
+</div>
+<div id="controls">
+<input id="gas" type="range" min="0" max="100" value="0">
+<br>
+<button id="left">◀ Babord</button>
+<button id="stop">Stopp</button>
+<button id="right">Styrbord ▶</button>
+<br>
+<button id="cam">Kamera</button>
+<button id="fish">Fisk</button>
+<button id="sell">Sel fangst</button>
+</div>
+<script type="module">
+try{
+const T=await import('https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js');
+const scene=new T.Scene();
+scene.background=new T.Color(0xa8c0d0);
+scene.fog=new T.FogExp2(0xa8c0d0,0.0015);
+const camera=new T.PerspectiveCamera(60,innerWidth/innerHeight,0.1,10000);
+const renderer=new T.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
+document.body.prepend(renderer.domElement);
+scene.add(new T.HemisphereLight(0xffffff,0x455c48,2));
+const sun=new T.DirectionalLight(0xfff3df,2);
+sun.position.set(40,80,30);
+scene.add(sun);
+const sea=new T.Mesh(new T.PlaneGeometry(15000,15000,100,100),new T.ShaderMaterial({
+uniforms:{time:{value:0}},
+vertexShader:`varying vec3 p;void main(){p=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
+fragmentShader:`varying vec3 p;uniform float time;void main(){float w=sin(p.x*1.4+p.z*.7+time)+sin(p.z*2.-time*1.3)+sin(p.x*3.+p.z*4.+time);vec3 c=vec3(.06,.22,.31)+w*.025+pow(max(w/3.,0.),6.)*.35;gl_FragColor=vec4(c,1.);}`
+}));
+sea.rotation.x=-Math.PI/2;
+scene.add(sea);
+const boat=new T.Group();
+scene.add(boat);
+function box(w,h,d,x,y,z,c){
+const m=new T.Mesh(new T.BoxGeometry(w,h,d),new T.MeshStandardMaterial({color:c}));
+m.position.set(x,y,z);
+boat.add(m);
+}
+const shape=new T.Shape();
+shape.moveTo(-1.5,-3.5);
+shape.lineTo(1.5,-3.5);
+shape.lineTo(1.6,1.5);
+shape.quadraticCurveTo(1.3,3.4,0,4.5);
+shape.quadraticCurveTo(-1.3,3.4,-1.6,1.5);
+shape.closePath();
+const hull=new T.Mesh(new T.ExtrudeGeometry(shape,{depth:1,bevelEnabled:true,bevelSize:.15,bevelThickness:.15}),new T.MeshStandardMaterial({color:0xe9e9e1}));
+hull.rotation.x=Math.PI/2;
+hull.rotation.z=Math.PI;
+hull.position.y=1;
+boat.add(hull);
+box(2.5,1.6,2.4,0,1.8,1,0xf4f4ed);
+box(2.7,.2,2.6,0,2.7,1,0x153c68);
+box(2.2,.65,.05,0,2.1,2.22,0x203a47);
+box(.05,.65,1.7,1.26,2.1,1,0x203a47);
+box(.05,.65,1.7,-1.26,2.1,1,0x203a47);
+box(.09,2,.09,0,3.7,1,0xdddddd);
+box(1.2,.12,.2,0,4.2,1,0xffffff);
+for(let i=0;i<6;i++)box(.65,.5,.65,i%2?1:-1,1.25,-1-Math.floor(i/2)*.8,0x303c39);
+for(let i=0;i<24;i++){
+const geo=new T.PlaneGeometry(300+Math.random()*600,400+Math.random()*800,35,35);
+geo.rotateX(-Math.PI/2);
+const p=geo.attributes.position;
+for(let j=0;j<p.count;j++){
+let x=p.getX(j),z=p.getZ(j);
+p.setY(j,Math.max(-8,65-Math.sqrt(x*x+z*z)*.32+Math.sin(x*.05)*7+Math.cos(z*.06)*5));
+}
+geo.computeVertexNormals();
+const land=new T.Mesh(geo,new T.MeshStandardMaterial({color:0x53684b,roughness:1}));
+let a=i*2.4,r=250+i*75;
+land.position.set(Math.cos(a)*r,0,Math.sin(a)*r);
+scene.add(land);
+}
+let gas=0,speed=0,heading=0,turn=0,angle=1.2,inside=false,cash=30000,load=0;
+const $=id=>document.getElementById(id);
+$('gas').oninput=e=>gas=+e.target.value;
+$('stop').onclick=()=>{$('gas').value=0;gas=0};
+for(const [id,d] of [['left',1],['right',-1]]){
+$(id).onpointerdown=e=>{$(id).setPointerCapture(e.pointerId);turn=d};
+$(id).onpointerup=$(id).onpointercancel=()=>turn=0;
+}
+$('cam').onclick=()=>inside=!inside;
+$('fish').onclick=()=>{
+if(speed>1){$('status').textContent='Stopp båten først';return}
+load=Math.min(120,load+Math.floor(5+Math.random()*20));
+$('status').textContent='Fangst: '+load+' kg';
+};
+$('sell').onclick=()=>{
+cash+=load*32;load=0;
+$('money').textContent=cash+' kr';
+$('status').textContent='Fangsten seld';
+};
+let drag=false,last=0;
+renderer.domElement.onpointerdown=e=>{drag=true;last=e.clientX;renderer.domElement.setPointerCapture(e.pointerId)};
+renderer.domElement.onpointermove=e=>{if(drag){angle+=(e.clientX-last)*.01;last=e.clientX}};
+renderer.domElement.onpointerup=()=>drag=false;
+document.addEventListener('keydown',e=>{
+if(e.key==='w')gas=Math.min(100,gas+10);
+if(e.key==='s')gas=Math.max(0,gas-10);
+if(e.key==='a')turn=1;
+if(e.key==='d')turn=-1;
+$('gas').value=gas;
+});
+document.addEventListener('keyup',()=>turn=0);
+const clock=new T.Clock();
+let time=0;
+$('status').textContent='Klar til avgang';
+renderer.setAnimationLoop(()=>{
+const dt=Math.min(clock.getDelta(),.05);
+time+=dt;
+sea.material.uniforms.time.value=time;
+speed+=(gas*.075-speed)*dt;
+heading+=turn*dt*.4;
+boat.position.x+=Math.sin(heading)*speed*dt*2;
+boat.position.z+=Math.cos(heading)*speed*dt*2;
+boat.position.y=Math.sin(time*1.6)*.12;
+boat.rotation.set(Math.sin(time)*.025,heading,Math.cos(time)*.035);
+if(inside){
+camera.position.copy(boat.position).add(new T.Vector3(0,2.4,2.6).applyAxisAngle(new T.Vector3(0,1,0),heading));
+camera.lookAt(boat.position.clone().add(new T.Vector3(0,2,40).applyAxisAngle(new T.Vector3(0,1,0),heading)));
+}else{
+camera.position.copy(boat.position).add(new T.Vector3(Math.sin(angle+heading)*13,6,Math.cos(angle+heading)*13));
+camera.lookAt(boat.position.clone().add(new T.Vector3(0,1,0)));
+}
+$('speed').textContent=speed.toFixed(1)+' knop';
+renderer.render(scene,camera);
+});
+window.addEventListener('resize',()=>{
+renderer.setSize(innerWidth,innerHeight);
+camera.aspect=innerWidth/innerHeight;
+camera.updateProjectionMatrix();
+});
+}catch(e){document.getElementById('status').textContent='3D-feil: '+e.message}
+</script>
+</body>
+</html>
+
